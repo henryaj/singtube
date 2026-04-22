@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>singtube · player</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #000;
+        --panel: #15151c;
+        --line: #2a2a36;
+        --text: #eaeaf0;
+        --muted: #8a8aa0;
+        --accent: #ff4d6d;
+        --accent2: #ff8f3d;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+        font: 15px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+      .wrap { display: grid; grid-template-columns: 1fr 320px; height: 100%; }
+      .stage { position: relative; background: #000; display: flex; flex-direction: column; }
+      .video { flex: 1; position: relative; }
+      #player { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .empty {
+        position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+        flex-direction: column; gap: 14px; color: var(--muted); text-align: center; padding: 30px;
+      }
+      .empty h1 {
+        margin: 0; font-size: 48px; letter-spacing: -0.03em;
+        background: linear-gradient(90deg, var(--accent), var(--accent2));
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+      }
+      .empty code {
+        background: var(--panel); padding: 4px 8px; border-radius: 6px; color: var(--text);
+        border: 1px solid var(--line);
+      }
+      .bar {
+        display: flex; gap: 8px; align-items: center;
+        padding: 10px 14px; background: #0b0b0f; border-top: 1px solid var(--line);
+      }
+      .now { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .now .title { font-weight: 600; }
+      .now .sub { color: var(--muted); font-size: 12px; }
+      button {
+        font: inherit; color: inherit; cursor: pointer;
+        background: #1d1d26; border: 1px solid var(--line); border-radius: 8px;
+        padding: 8px 12px;
+      }
+      button:hover { background: #2a2a36; }
+      button.primary {
+        background: linear-gradient(180deg, var(--accent), #cc3b58); border-color: transparent; font-weight: 600;
+      }
+      .side { background: #0b0b0f; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+      .side header {
+        padding: 14px 16px; border-bottom: 1px solid var(--line);
+        display: flex; align-items: center; gap: 10px;
+      }
+      .side h2 { margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+      .count {
+        margin-left: auto; background: var(--panel); border: 1px solid var(--line);
+        padding: 2px 8px; border-radius: 999px; font-size: 12px; color: var(--muted);
+      }
+      .qr {
+        padding: 16px; border-bottom: 1px solid var(--line);
+      }
+      .qr img {
+        display: block; width: 100%; height: auto; aspect-ratio: 1 / 1;
+        border-radius: 10px; background: white; padding: 10px;
+      }
+      .qr .cap {
+        margin-top: 10px; text-align: center; color: var(--text);
+        font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+      }
+      ul { list-style: none; margin: 0; padding: 8px; overflow: auto; flex: 1; }
+      li {
+        padding: 8px 10px; border-radius: 8px; display: grid;
+        grid-template-columns: auto auto 1fr auto; gap: 8px; align-items: center;
+        cursor: pointer;
+      }
+      .grip {
+        cursor: grab; user-select: none; color: var(--muted);
+        font-size: 14px; line-height: 1; touch-action: none;
+      }
+      .grip:active { cursor: grabbing; }
+      .sortable-ghost { opacity: 0.3; }
+      .sortable-chosen { background: var(--panel) !important; }
+      li:hover { background: var(--panel); }
+      li.current { background: rgba(255,77,109,0.15); box-shadow: inset 0 0 0 1px var(--accent); }
+      li.played { opacity: 0.4; }
+      .pos { color: var(--muted); font-variant-numeric: tabular-nums; width: 20px; text-align: right; font-size: 12px; }
+      .ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+      .who { color: var(--muted); font-size: 11px; }
+      .x {
+        padding: 2px 6px; font-size: 11px; color: var(--muted); background: transparent;
+        border: 1px solid var(--line); border-radius: 6px;
+      }
+      .x:hover { color: #ff8080; border-color: #ff8080; background: transparent; }
+      @media (max-width: 780px) {
+        .wrap { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+        .side { border-left: none; border-top: 1px solid var(--line); max-height: 45vh; }
+        .qr { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="stage">
+        <div class="video">
+          <div id="player"></div>
+          <div class="empty" id="empty">
+            <h1>singtube</h1>
+            <div>Add a video at <code id="addurl">/</code> to start the party.</div>
+          </div>
+        </div>
+        <div class="bar">
+          <div class="now">
+            <div class="title" id="nowTitle">Nothing playing</div>
+            <div class="sub" id="nowSub">—</div>
+          </div>
+          <button id="prev" title="Previous">⏮</button>
+          <button id="playpause" class="primary">▶</button>
+          <button id="next" title="Skip">⏭</button>
+        </div>
+      </div>
+      <aside class="side">
+        <header>
+          <h2>Queue</h2>
+          <span class="count" id="count">0</span>
+        </header>
+        <div class="qr">
+          <img id="qr" alt="add link qr" />
+          <div class="cap">Scan to add songs</div>
+        </div>
+        <ul id="list"></ul>
+      </aside>
+    </div>
+
+    <script src="https://www.youtube.com/iframe_api"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+    <script>
+      let yt = null, ytReady = false;
+      let state = { queue: [], currentIndex: -1 };
+      let loadedVideoId = null;
+      let wantPlaying = true;
+
+      const el = {
+        empty: document.getElementById("empty"),
+        nowTitle: document.getElementById("nowTitle"),
+        nowSub: document.getElementById("nowSub"),
+        list: document.getElementById("list"),
+        count: document.getElementById("count"),
+        prev: document.getElementById("prev"),
+        next: document.getElementById("next"),
+        playpause: document.getElementById("playpause"),
+        addurl: document.getElementById("addurl"),
+        qr: document.getElementById("qr"),
+      };
+
+      async function initAddUrl() {
+        let addUrl = location.origin + "/";
+        try {
+          const r = await fetch("/api/config");
+          const j = await r.json();
+          if (j.addUrl) addUrl = j.addUrl;
+        } catch {}
+        el.addurl.textContent = addUrl.replace(/^https?:\/\//, "");
+        el.qr.src = "https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=0&data=" + encodeURIComponent(addUrl);
+      }
+      initAddUrl();
+
+      window.onYouTubeIframeAPIReady = () => {
+        yt = new YT.Player("player", {
+          width: "100%", height: "100%",
+          playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+          events: {
+            onReady: () => { ytReady = true; sync(); },
+            onStateChange: (e) => {
+              if (e.data === YT.PlayerState.ENDED) {
+                fetch("/api/next", { method: "POST" });
+              }
+              if (e.data === YT.PlayerState.PLAYING) { wantPlaying = true; el.playpause.textContent = "⏸"; }
+              if (e.data === YT.PlayerState.PAUSED) { wantPlaying = false; el.playpause.textContent = "▶"; }
+            },
+          },
+        });
+      };
+
+      function currentItem() {
+        if (state.currentIndex < 0 || state.currentIndex >= state.queue.length) return null;
+        return state.queue[state.currentIndex];
+      }
+
+      function sync() {
+        const cur = currentItem();
+        if (!ytReady) return;
+        if (!cur) {
+          if (loadedVideoId) {
+            try { yt.stopVideo(); } catch {}
+            loadedVideoId = null;
+          }
+          el.empty.style.display = "flex";
+          el.nowTitle.textContent = "Nothing playing";
+          el.nowSub.textContent = "waiting for songs…";
+          return;
+        }
+        el.empty.style.display = "none";
+        el.nowTitle.textContent = cur.title;
+        el.nowSub.textContent = `added by ${cur.addedBy} · ${state.currentIndex + 1}/${state.queue.length}`;
+        if (cur.videoId !== loadedVideoId) {
+          loadedVideoId = cur.videoId;
+          yt.loadVideoById(cur.videoId);
+        }
+      }
+
+      function renderList() {
+        el.count.textContent = state.queue.length;
+        if (state.queue.length === 0) {
+          el.list.innerHTML = '';
+          return;
+        }
+        el.list.innerHTML = "";
+        state.queue.forEach((item, i) => {
+          const li = document.createElement("li");
+          const isCur = i === state.currentIndex;
+          const isPlayed = i < state.currentIndex;
+          if (isCur) li.className = "current";
+          else if (isPlayed) li.className = "played";
+          li.dataset.id = item.id;
+          li.innerHTML = `
+            <span class="grip" aria-label="drag to reorder">⋮⋮</span>
+            <span class="pos">${i + 1}</span>
+            <span class="ttl">${escape(item.title)}<div class="who">${escape(item.addedBy)}</div></span>
+            <button class="x" data-id="${item.id}">✕</button>
+          `;
+          li.addEventListener("click", (e) => {
+            if (e.target.classList.contains("x")) return;
+            if (e.target.classList.contains("grip")) return;
+            fetch("/api/jump", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ index: i }),
+            });
+          });
+          li.querySelector(".x").addEventListener("click", (e) => {
+            e.stopPropagation();
+            fetch("/api/remove", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: item.id }),
+            });
+          });
+          el.list.appendChild(li);
+        });
+        ensureSortable();
+      }
+
+      let sortable = null;
+      function ensureSortable() {
+        if (sortable || !window.Sortable) return;
+        sortable = Sortable.create(el.list, {
+          handle: ".grip",
+          animation: 150,
+          ghostClass: "sortable-ghost",
+          chosenClass: "sortable-chosen",
+          onEnd: () => {
+            const ids = Array.from(el.list.querySelectorAll("li")).map((li) => li.dataset.id);
+            fetch("/api/reorder", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ids }),
+            });
+          },
+        });
+      }
+
+      function escape(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      }
+
+      el.next.addEventListener("click", () => fetch("/api/next", { method: "POST" }));
+      el.prev.addEventListener("click", () => fetch("/api/prev", { method: "POST" }));
+      el.playpause.addEventListener("click", () => {
+        if (!yt || !ytReady) return;
+        const s = yt.getPlayerState();
+        if (s === YT.PlayerState.PLAYING) yt.pauseVideo();
+        else yt.playVideo();
+      });
+
+      const ev = new EventSource("/api/events");
+      ev.onmessage = (e) => {
+        state = JSON.parse(e.data);
+        renderList();
+        sync();
+      };
+    </script>
+  </body>
+</html>

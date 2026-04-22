@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>singtube · add</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0b0f;
+        --panel: #15151c;
+        --panel2: #1d1d26;
+        --line: #2a2a36;
+        --text: #eaeaf0;
+        --muted: #8a8aa0;
+        --accent: #ff4d6d;
+        --accent2: #ff8f3d;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+        font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+      main { max-width: 720px; margin: 0 auto; padding: 28px 20px 80px; }
+      h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.02em;
+        background: linear-gradient(90deg, var(--accent), var(--accent2));
+        -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .sub { color: var(--muted); font-size: 14px; margin-bottom: 24px; }
+      .sub a { color: var(--accent2); text-decoration: none; }
+      form {
+        background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+        padding: 14px; display: grid; gap: 10px;
+      }
+      .row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+      input, button {
+        font: inherit; color: inherit;
+        border-radius: 10px; border: 1px solid var(--line);
+        background: var(--panel2); padding: 12px 14px;
+      }
+      input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+      input[name="name"] { background: #121218; }
+      button {
+        cursor: pointer;
+        background: linear-gradient(180deg, var(--accent), #cc3b58);
+        border-color: transparent; font-weight: 600;
+      }
+      button:hover { filter: brightness(1.1); }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .msg { font-size: 13px; min-height: 18px; color: var(--muted); }
+      .msg.err { color: #ff8080; }
+      .msg.ok { color: #7fe0a3; }
+      h2 { font-size: 15px; text-transform: uppercase; letter-spacing: 0.08em;
+        color: var(--muted); margin: 28px 0 10px; }
+      ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+      li {
+        display: grid; grid-template-columns: auto auto 1fr auto; gap: 10px; align-items: center;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+        padding: 10px 12px;
+      }
+      li.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+      li.played { opacity: 0.45; }
+      .grip {
+        cursor: grab; user-select: none; color: var(--muted);
+        padding: 0 2px; font-size: 16px; line-height: 1; touch-action: none;
+      }
+      .grip:active { cursor: grabbing; }
+      .sortable-ghost { opacity: 0.35; }
+      .sortable-chosen { background: var(--panel2); }
+      .pos { color: var(--muted); font-variant-numeric: tabular-nums; width: 22px; text-align: right; }
+      .ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .who { color: var(--muted); font-size: 12px; }
+      .x {
+        background: transparent; border: 1px solid var(--line); color: var(--muted);
+        padding: 4px 8px; font-size: 12px; border-radius: 8px;
+      }
+      .x:hover { color: #ff8080; border-color: #ff8080; }
+      .empty { color: var(--muted); font-style: italic; padding: 18px; text-align: center;
+        background: var(--panel); border: 1px dashed var(--line); border-radius: 10px; }
+      .nowbadge {
+        display: inline-block; font-size: 11px; font-weight: 700;
+        padding: 2px 6px; border-radius: 4px;
+        background: var(--accent); color: white; margin-right: 6px;
+        text-transform: uppercase; letter-spacing: 0.05em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>singtube</h1>
+      <div class="sub">add YouTube links to the shared queue · <a href="/player" target="_blank">open player ↗</a></div>
+
+      <form id="f">
+        <input name="name" placeholder="your name (optional)" autocomplete="off" maxlength="40" />
+        <div class="row">
+          <input name="url" placeholder="paste a YouTube URL…" autocomplete="off" required />
+          <button type="submit">Add</button>
+        </div>
+        <div id="msg" class="msg"></div>
+      </form>
+
+      <h2>Queue</h2>
+      <ul id="list"></ul>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+    <script>
+      const f = document.getElementById("f");
+      const msg = document.getElementById("msg");
+      const list = document.getElementById("list");
+
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(f);
+        const url = fd.get("url");
+        const name = fd.get("name");
+        msg.className = "msg";
+        msg.textContent = "adding…";
+        f.querySelector("button").disabled = true;
+        try {
+          const r = await fetch("/api/add", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url, addedBy: name }),
+          });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || "failed");
+          f.querySelector('[name=url]').value = "";
+          msg.className = "msg ok";
+          msg.textContent = `added · ${j.item.title}`;
+        } catch (err) {
+          msg.className = "msg err";
+          msg.textContent = err.message;
+        } finally {
+          f.querySelector("button").disabled = false;
+        }
+      });
+
+      function render(state) {
+        if (state.queue.length === 0) {
+          list.innerHTML = '<div class="empty">queue is empty — add something!</div>';
+          return;
+        }
+        list.innerHTML = "";
+        state.queue.forEach((item, i) => {
+          const li = document.createElement("li");
+          const isCur = i === state.currentIndex;
+          const isPlayed = i < state.currentIndex;
+          if (isCur) li.className = "current";
+          if (isPlayed) li.className = "played";
+          li.dataset.id = item.id;
+          li.innerHTML = `
+            <span class="grip" aria-label="drag to reorder">⋮⋮</span>
+            <span class="pos">${i + 1}</span>
+            <span class="ttl">${isCur ? '<span class="nowbadge">now</span>' : ""}${escape(item.title)} <span class="who">· ${escape(item.addedBy)}</span></span>
+            <button class="x" data-id="${item.id}">✕</button>
+          `;
+          list.appendChild(li);
+        });
+        ensureSortable();
+        list.querySelectorAll(".x").forEach((b) => {
+          b.addEventListener("click", () => {
+            fetch("/api/remove", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: b.dataset.id }),
+            });
+          });
+        });
+      }
+
+      function escape(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      }
+
+      let sortable = null;
+      function ensureSortable() {
+        if (sortable || !window.Sortable) return;
+        sortable = Sortable.create(list, {
+          handle: ".grip",
+          animation: 150,
+          ghostClass: "sortable-ghost",
+          chosenClass: "sortable-chosen",
+          onEnd: () => {
+            const ids = Array.from(list.querySelectorAll("li")).map((li) => li.dataset.id);
+            fetch("/api/reorder", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ids }),
+            });
+          },
+        });
+      }
+
+      const ev = new EventSource("/api/events");
+      ev.onmessage = (e) => render(JSON.parse(e.data));
+    </script>
+  </body>
+</html>
